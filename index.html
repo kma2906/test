@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Калькулятор зарплаты (НДФЛ)</title>
+<style>
+  :root {
+    --bg: #f4f6fa;
+    --card: #ffffff;
+    --accent: #2563eb;
+    --accent-hover: #1d4ed8;
+    --text: #1f2937;
+    --muted: #6b7280;
+    --border: #d1d5db;
+    --success: #059669;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: "Segoe UI", Roboto, Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    display: flex;
+    justify-content: center;
+    padding: 40px 16px;
+  }
+  .card {
+    background: var(--card);
+    border-radius: 12px;
+    box-shadow: 0 4px 18px rgba(0,0,0,.08);
+    padding: 28px;
+    width: 100%;
+    max-width: 460px;
+  }
+  h1 {
+    font-size: 22px;
+    margin: 0 0 20px;
+  }
+  label {
+    display: block;
+    font-size: 14px;
+    color: var(--muted);
+    margin-bottom: 4px;
+  }
+  .field { margin-bottom: 16px; }
+  input[type="number"] {
+    width: 100%;
+    padding: 10px 12px;
+    font-size: 16px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+  }
+  input[type="number"]:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, .15);
+  }
+  button {
+    width: 100%;
+    padding: 12px;
+    font-size: 16px;
+    font-weight: 600;
+    color: #fff;
+    background: var(--accent);
+    border: none;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: background .15s;
+  }
+  button:hover { background: var(--accent-hover); }
+  .result {
+    margin-top: 20px;
+    border-top: 1px solid var(--border);
+    padding-top: 16px;
+    display: none;
+  }
+  .result.visible { display: block; }
+  .row {
+    display: flex;
+    justify-content: space-between;
+    margin-bottom: 8px;
+    font-size: 15px;
+  }
+  .row span.value { font-variant-numeric: tabular-nums; }
+  .row.total {
+    font-size: 18px;
+    font-weight: 700;
+    color: var(--success);
+    border-top: 1px dashed var(--border);
+    padding-top: 10px;
+    margin-top: 10px;
+  }
+  .error {
+    color: #dc2626;
+    font-size: 14px;
+    margin-top: 12px;
+    display: none;
+  }
+  .error.visible { display: block; }
+  .hint {
+    font-size: 12px;
+    color: var(--muted);
+    margin-top: 16px;
+  }
+</style>
+</head>
+<body>
+  <main class="card">
+    <h1>Калькулятор зарплаты</h1>
+
+    <div class="field">
+      <label for="salary">Оклад, ₽</label>
+      <input type="number" id="salary" min="0" step="any" placeholder="Например, 100000" value="100000">
+    </div>
+
+    <div class="field">
+      <label for="workdays">Количество рабочих дней в месяце</label>
+      <input type="number" id="workdays" min="1" step="1" placeholder="Например, 22" value="22">
+    </div>
+
+    <div class="field">
+      <label for="worked">Отработано дней</label>
+      <input type="number" id="worked" min="0" step="1" placeholder="Например, 22" value="22">
+    </div>
+
+    <div class="field">
+      <label for="ndfl">Ставка НДФЛ, %</label>
+      <input type="number" id="ndfl" min="0" max="100" step="any" value="13">
+    </div>
+
+    <button id="calcBtn" type="button">Рассчитать</button>
+
+    <p class="error" id="error"></p>
+
+    <section class="result" id="result" aria-live="polite">
+      <div class="row">
+        <span>Начислено:</span>
+        <span class="value" id="accrued">—</span>
+      </div>
+      <div class="row">
+        <span>НДФЛ:</span>
+        <span class="value" id="tax">—</span>
+      </div>
+      <div class="row total">
+        <span>На руки:</span>
+        <span class="value" id="net">—</span>
+      </div>
+    </section>
+
+    <p class="hint">Все расчёты выполняются на JavaScript в браузере. Данные никуда не отправляются.</p>
+  </main>
+
+<script>
+(function () {
+  'use strict';
+
+  var rubFormatter = new Intl.NumberFormat('ru-RU', {
+    style: 'currency',
+    currency: 'RUB',
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  });
+
+  function roundMoney(value) {
+    return Math.round((value + Number.EPSILON) * 100) / 100;
+  }
+
+  function getPositiveNumber(id, name, errors, allowZero) {
+    var el = document.getElementById(id);
+    var value = parseFloat(el.value.replace(',', '.'));
+    if (isNaN(value) || value < 0 || (!allowZero && value === 0)) {
+      errors.push(name + ': введите корректное значение' + (allowZero ? ' (число ≥ 0)' : ' (> 0)'));
+      return null;
+    }
+    return value;
+  }
+
+  function calculate() {
+    var errorEl = document.getElementById('error');
+    var resultEl = document.getElementById('result');
+    var errors = [];
+
+    var salary = getPositiveNumber('salary', 'Оклад', errors, true);
+    var workdays = getPositiveNumber('workdays', 'Рабочие дни', errors, false);
+    var worked = getPositiveNumber('worked', 'Отработано дней', errors, true);
+    var ndfl = getPositiveNumber('ndfl', 'Ставка НДФЛ', errors, true);
+
+    if (worked !== null && workdays !== null && worked > workdays) {
+      errors.push('Отработано дней не может быть больше количества рабочих дней.');
+    }
+
+    if (errors.length > 0) {
+      errorEl.textContent = errors.join(' ');
+      errorEl.classList.add('visible');
+      resultEl.classList.remove('visible');
+      return;
+    }
+
+    errorEl.classList.remove('visible');
+
+    // Начислено = оклад / рабочие дни * отработано дней
+    var accrued = roundMoney(salary / workdays * worked);
+    // НДФЛ = начислено * ставка%
+    var tax = roundMoney(accrued * ndfl / 100);
+    // На руки = начислено - НДФЛ
+    var net = roundMoney(accrued - tax);
+
+    document.getElementById('accrued').textContent = rubFormatter.format(accrued);
+    document.getElementById('tax').textContent = rubFormatter.format(tax);
+    document.getElementById('net').textContent = rubFormatter.format(net);
+
+    resultEl.classList.add('visible');
+  }
+
+  document.getElementById('calcBtn').addEventListener('click', calculate);
+
+  // Пересчёт по Enter в любом поле
+  document.querySelectorAll('input').forEach(function (input) {
+    input.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        calculate();
+      }
+    });
+  });
+})();
+</script>
+</body>
+</html>
